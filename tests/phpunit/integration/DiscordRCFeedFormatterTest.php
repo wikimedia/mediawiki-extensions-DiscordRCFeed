@@ -2,6 +2,7 @@
 
 namespace MediaWiki\Extension\DiscordRCFeed\Tests\Integration;
 
+use MediaWiki\Context\RequestContext;
 use MediaWiki\Extension\DiscordRCFeed\DiscordRCFeedFormatter;
 use MediaWiki\Extension\DiscordRCFeed\FeedSanitizer;
 use MediaWiki\MainConfigNames;
@@ -292,6 +293,43 @@ class DiscordRCFeedFormatterTest extends MediaWikiIntegrationTestCase {
 		}
 		$this->assertStringContainsString( 'GetDescriptionTestUser', $desc );
 		$this->assertStringContainsString( 'Test page', $desc );
+	}
+
+	/**
+	 * @covers \MediaWiki\Extension\DiscordRCFeed\DiscordRCFeedFormatter::getDescription
+	 */
+	public function testGetLogDescriptionKeepsUserLanguage() {
+		$this->setContentLang( 'en' );
+		$main = RequestContext::getMain();
+		$main->setLanguage( 'de' );
+
+		$user = $this->getTestSysop()->getUser();
+		$title = Title::newFromText( 'Test page' );
+		$feed = [];
+		FeedSanitizer::initializeParameters( $feed, [
+			'style' => DiscordRCFeedFormatter::STYLE_EMBED,
+		] );
+		$rc = self::makeRecentChange( [
+			'rc_source' => RecentChange::SRC_LOG,
+			'rc_log_type' => 'delete',
+			'rc_log_action' => 'delete',
+			'rc_logid' => 1,
+			'rc_deleted' => 0,
+			'rc_user' => $user->getId(),
+			'rc_user_text' => $user->getName(),
+			'rc_namespace' => NS_MAIN,
+			'rc_title' => 'Test page',
+			'rc_params' => '',
+			'rc_comment' => '',
+			'rc_timestamp' => '20260101000000',
+		] );
+		$formatter = new DiscordRCFeedFormatter( $feed, $user, $title );
+		$wrapper = TestingAccessWrapper::newFromObject( $formatter );
+		$desc = $wrapper->getDescription( $rc, false );
+
+		$this->assertStringContainsString( 'deleted', $desc );
+		$this->assertSame( 'de', $main->getLanguage()->getCode(),
+			'should not change the language of the main request context' );
 	}
 
 	public static function provideEmojiKeys(): array {

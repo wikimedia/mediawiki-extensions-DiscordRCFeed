@@ -72,8 +72,14 @@ class UtilTest extends MediaWikiIntegrationTestCase {
 	 * @covers \MediaWiki\Extension\DiscordRCFeed\Util::getContentLanguageContext
 	 */
 	public function testGetContentLanguageContext() {
+		$this->setContentLang( 'en' );
+		$main = RequestContext::getMain();
+		$main->setLanguage( 'de' );
+
 		$ctx = Util::getContentLanguageContext();
-		$this->assertInstanceOf( RequestContext::class, $ctx );
+		$this->assertSame( 'en', $ctx->getLanguage()->getCode() );
+		$this->assertSame( 'de', $main->getLanguage()->getCode(),
+			'should not change the language of the main request context' );
 	}
 
 	/**

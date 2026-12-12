@@ -2,6 +2,8 @@
 
 namespace MediaWiki\Extension\DiscordRCFeed;
 
+use DerivativeContext;
+use IContextSource;
 use MediaWiki\Logger\LoggerFactory;
 use MediaWiki\MainConfigNames;
 use MediaWiki\MediaWikiServices;
@@ -79,10 +81,10 @@ final class Util {
 	 * get a context which has the content language to prevent the message shown in an arbitrary language the editor
 	 * uses.
 	 * https://github.com/femiwiki/DiscordRCFeed/issues/6
-	 * @return RequestContext
+	 * @return IContextSource
 	 */
-	public static function getContentLanguageContext(): RequestContext {
-		$context = RequestContext::getMain();
+	public static function getContentLanguageContext(): IContextSource {
+		$context = new DerivativeContext( RequestContext::getMain() );
 		$context->setLanguage( MediaWikiServices::getInstance()->getContentLanguage() );
 		return $context;
 	}
