@@ -3,6 +3,7 @@
 namespace MediaWiki\Extension\DiscordRCFeed\Tests\Integration;
 
 use ExtensionRegistry;
+use MediaWiki\Extension\DiscordRCFeed\DiscordLinker;
 use MediaWiki\Extension\DiscordRCFeed\HtmlToDiscordConverter;
 use MediaWiki\MainConfigNames;
 use MediaWiki\Title\Title;
@@ -17,16 +18,24 @@ use Wikimedia\TestingAccessWrapper;
  */
 class HtmlToDiscordConverterTest extends MediaWikiIntegrationTestCase {
 
-	/** @var HtmlToDiscordConverter */
-	private $converter;
+	/**
+	 * Creates the converter after the test has overridden the configuration.
+	 * @return HtmlToDiscordConverter
+	 */
+	private function newConverter(): HtmlToDiscordConverter {
+		$services = $this->getServiceContainer();
+		return new HtmlToDiscordConverter(
+			new DiscordLinker( $services->getRevisionStore() ),
+			$services->getUrlUtils(),
+			$services->getMainConfig()->get( MainConfigNames::Server )
+		);
+	}
 
-	/** @var TestingAccessWrapper */
-	private $wrapper;
-
-	protected function setUp(): void {
-		parent::setUp();
-		$this->converter = new HtmlToDiscordConverter();
-		$this->wrapper = TestingAccessWrapper::newFromObject( $this->converter );
+	/**
+	 * @return HtmlToDiscordConverter|TestingAccessWrapper
+	 */
+	private function newWrapper() {
+		return TestingAccessWrapper::newFromObject( $this->newConverter() );
 	}
 
 	public static function providerHtml(): array {
@@ -79,7 +88,7 @@ class HtmlToDiscordConverterTest extends MediaWikiIntegrationTestCase {
 		] );
 		$this->assertSame(
 			$expected,
-			$this->converter->convert( $html )
+			$this->newConverter()->convert( $html )
 		);
 	}
 
@@ -106,7 +115,7 @@ class HtmlToDiscordConverterTest extends MediaWikiIntegrationTestCase {
 		] );
 		$this->assertSame(
 			$expected,
-			$this->wrapper->convertUserName( $params ),
+			$this->newWrapper()->convertUserName( $params ),
 			$message
 		);
 	}
@@ -165,7 +174,7 @@ class HtmlToDiscordConverterTest extends MediaWikiIntegrationTestCase {
 		] );
 		$this->assertSame(
 			$expected,
-			$this->wrapper->convertTitleLinks( $params ),
+			$this->newWrapper()->convertTitleLinks( $params ),
 			$message
 		);
 	}
@@ -200,7 +209,7 @@ class HtmlToDiscordConverterTest extends MediaWikiIntegrationTestCase {
 		] );
 		$this->assertSame(
 			$expected,
-			$this->wrapper->convertLinks( $params ),
+			$this->newWrapper()->convertLinks( $params ),
 			$message
 		);
 	}
@@ -243,7 +252,7 @@ class HtmlToDiscordConverterTest extends MediaWikiIntegrationTestCase {
 		}
 		$this->assertSame(
 			$expected,
-			$this->wrapper->shouldIncludeTitleLinks( Title::newFromText( $titleText ) )
+			$this->newWrapper()->shouldIncludeTitleLinks( Title::newFromText( $titleText ) )
 		);
 	}
 }

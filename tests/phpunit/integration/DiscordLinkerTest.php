@@ -24,7 +24,7 @@ class DiscordLinkerTest extends MediaWikiIntegrationTestCase {
 
 	protected function setUp(): void {
 		parent::setUp();
-		$renderer = new DiscordLinker();
+		$renderer = new DiscordLinker( $this->getServiceContainer()->getRevisionStore() );
 		$this->wrapper = TestingAccessWrapper::newFromObject( $renderer );
 	}
 
@@ -109,7 +109,7 @@ class DiscordLinkerTest extends MediaWikiIntegrationTestCase {
 			MainConfigNames::ArticlePath => '/index.php/$1',
 		];
 		$this->overrideConfigValues( $configValues );
-		$linkRenderer = new DiscordLinker( $userTools );
+		$linkRenderer = new DiscordLinker( $this->getServiceContainer()->getRevisionStore(), $userTools );
 		$user = new User();
 		$user->setName( $name );
 		$user->addToDatabase();
@@ -126,7 +126,8 @@ class DiscordLinkerTest extends MediaWikiIntegrationTestCase {
 			MainConfigNames::ArticlePath => '/index.php/$1',
 		] );
 		$user = $this->getServiceContainer()->getUserFactory()->newAnonymous( '2001:DB8:100:0:0:0:0:1' );
-		$actual = ( new DiscordLinker() )->makeUserTextWithTools( $user );
+		$linker = new DiscordLinker( $this->getServiceContainer()->getRevisionStore() );
+		$actual = $linker->makeUserTextWithTools( $user );
 		$this->assertSame(
 			'[`2001:DB8:100:0:0:0:0:1`](https://foo.bar/index.php/User:2001:DB8:100:0:0:0:0:1)',
 			$actual,
@@ -162,7 +163,7 @@ class DiscordLinkerTest extends MediaWikiIntegrationTestCase {
 			MainConfigNames::Server => 'https://foo.bar',
 			MainConfigNames::ArticlePath => '/index.php/$1',
 		] );
-		$linkRenderer = new DiscordLinker( $userTools );
+		$linkRenderer = new DiscordLinker( $this->getServiceContainer()->getRevisionStore(), $userTools );
 		$user = new User();
 		$user->setName( $name );
 		$user->addToDatabase();
@@ -227,7 +228,7 @@ class DiscordLinkerTest extends MediaWikiIntegrationTestCase {
 			MainConfigNames::ArticlePath => '/index.php/$1',
 			MainConfigNames::Script => '/index.php',
 		] );
-		$linkRenderer = new DiscordLinker( null, $pageTools );
+		$linkRenderer = new DiscordLinker( $this->getServiceContainer()->getRevisionStore(), null, $pageTools );
 		$page = $this->getExistingTestPage( $titleText );
 		$title = $page->getTitle();
 		$actual = $linkRenderer->makePageTextWithTools( $title );
@@ -311,9 +312,7 @@ class DiscordLinkerTest extends MediaWikiIntegrationTestCase {
 				return $title->isSpecialPage() ? null : $revMock;
 			}
 		);
-		$this->setService( 'RevisionStore', $mock );
-
-		$linkRenderer = new DiscordLinker( null, $pageTools );
+		$linkRenderer = new DiscordLinker( $mock, null, $pageTools );
 
 		$this->assertSame(
 			$expected,
@@ -349,14 +348,18 @@ class DiscordLinkerTest extends MediaWikiIntegrationTestCase {
 			'target' => 'diff',
 			'text' => 'diff',
 		];
-		$linkRenderer = new DiscordLinker( null, [ $diffTool ] );
+		[ $title, $store ] = $this->mockTitle( $titleIsRoot );
+		$linkRenderer = new DiscordLinker( $store, null, [ $diffTool ] );
 
-		$title = $this->mockTitle( $titleIsRoot );
 		$actual = $linkRenderer->makePageTextWithTools( $title );
 		$this->assertSame( $expected, $actual );
 	}
 
-	public function mockTitle( $isRoot ): Title {
+	/**
+	 * @param bool $isRoot
+	 * @return array [ Title, RevisionStore ]
+	 */
+	public function mockTitle( $isRoot ): array {
 		$title = $this->getExistingTestPage( 'Dummy page' )->getTitle();
 
 		$revision = $this->createMock( RevisionRecord::class );
@@ -368,8 +371,6 @@ class DiscordLinkerTest extends MediaWikiIntegrationTestCase {
 		$store = $this->createMock( RevisionStore::class );
 		$store->method( 'getRevisionByTitle' )
 			->willReturn( $revision );
-		$this->setService( 'RevisionStore', $store );
-
-		return $title;
+		return [ $title, $store ];
 	}
 }

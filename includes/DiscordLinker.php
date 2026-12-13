@@ -1,26 +1,23 @@
 <?php
 namespace MediaWiki\Extension\DiscordRCFeed;
 
-use MediaWiki\MediaWikiServices;
+use MediaWiki\Revision\RevisionStore;
 use MediaWiki\Title\Title;
 use SpecialPage;
 use User;
 use Wikimedia\IPUtils;
 
 class DiscordLinker {
-	/** @var array */
-	private $userTools;
-
-	/** @var array */
-	private $pageTools;
-
 	/**
-	 * @param array $userTools
-	 * @param array $pageTools
+	 * @param RevisionStore $revisionStore
+	 * @param array|null $userTools
+	 * @param array|null $pageTools
 	 */
-	public function __construct( $userTools = [], $pageTools = [] ) {
-		$this->userTools = $userTools;
-		$this->pageTools = $pageTools;
+	public function __construct(
+		private readonly RevisionStore $revisionStore,
+		private readonly ?array $userTools = [],
+		private readonly ?array $pageTools = [],
+	) {
 	}
 
 	/**
@@ -79,11 +76,11 @@ class DiscordLinker {
 	 * @return string
 	 */
 	public function makePageTools( Title $title, $sep = null, $includeSelf = false ): string {
+		$store = $this->revisionStore;
 		return self::makeTools(
 			$this->pageTools,
-			static function ( $tool ) use ( $title, $includeSelf ) {
+			static function ( $tool ) use ( $title, $includeSelf, $store ) {
 				if ( isset( $tool['target'] ) ) {
-					$store = MediaWikiServices::getInstance()->getRevisionStore();
 					$revision = $store->getRevisionByTitle( $title );
 					$revisionId = $revision ? $revision->getId() : null;
 					if ( $tool['target'] == 'view' ) {

@@ -53,9 +53,14 @@ class UtilTest extends MediaWikiIntegrationTestCase {
 		if ( $server ) {
 			$this->overrideConfigValue( MainConfigNames::Server, $server );
 		}
+		$services = $this->getServiceContainer();
 		$this->assertEquals(
 			$expected,
-			Util::urlIsLocal( $url ),
+			Util::urlIsLocal(
+				$services->getUrlUtils(),
+				$services->getMainConfig()->get( MainConfigNames::Server ),
+				$url
+			),
 			$message
 		);
 	}
@@ -76,7 +81,7 @@ class UtilTest extends MediaWikiIntegrationTestCase {
 		$main = RequestContext::getMain();
 		$main->setLanguage( 'de' );
 
-		$ctx = Util::getContentLanguageContext();
+		$ctx = Util::getContentLanguageContext( $this->getServiceContainer()->getContentLanguage() );
 		$this->assertSame( 'en', $ctx->getLanguage()->getCode() );
 		$this->assertSame( 'de', $main->getLanguage()->getCode(),
 			'should not change the language of the main request context' );

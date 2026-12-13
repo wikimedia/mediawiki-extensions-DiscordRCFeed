@@ -6,24 +6,27 @@ use ConfigException;
 use FormattedRCFeed;
 use MediaWiki\Http\HttpRequestFactory;
 use MediaWiki\MediaWikiServices;
+use MediaWiki\Title\NamespaceInfo;
 use RecentChange;
 
 class DiscordRCFeedEngine extends FormattedRCFeed {
-	/** @var array */
-	private $params;
-
 	/** @var HttpRequestFactory */
 	private $httpRequestFactory;
+
+	/** @var NamespaceInfo */
+	private $namespaceInfo;
 
 	/**
 	 * @inheritDoc
 	 */
-	public function __construct( array $params ) {
+	public function __construct( private readonly array $params ) {
 		if ( !isset( $params['url'] ) ) {
 			throw new ConfigException( "RCFeed for Discord must have a 'url' set." );
 		}
-		$this->httpRequestFactory = MediaWikiServices::getInstance()->getHttpRequestFactory();
-		$this->params = $params;
+		// Core constructs RC feeds with only the parameters, so services can't be injected.
+		$services = MediaWikiServices::getInstance();
+		$this->httpRequestFactory = $services->getHttpRequestFactory();
+		$this->namespaceInfo = $services->getNamespaceInfo();
 		parent::__construct( $params );
 	}
 
@@ -59,8 +62,7 @@ class DiscordRCFeedEngine extends FormattedRCFeed {
 		$logType = $attribs['rc_log_type'] ?? '';
 		$logAction = $attribs['rc_log_action'] ?? '';
 		$logFullName = "$logType/$logAction";
-		$isTalk = MediaWikiServices::getInstance()->getNamespaceInfo()->
-			isTalk( $attribs['rc_namespace'] );
+		$isTalk = $this->namespaceInfo->isTalk( $attribs['rc_namespace'] );
 		$title = Util::getTitleFromRC( $rc );
 		$contentModel = $title->getContentModel();
 		// unused now, for the future usage.

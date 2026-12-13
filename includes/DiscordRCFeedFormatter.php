@@ -4,15 +4,24 @@ namespace MediaWiki\Extension\DiscordRCFeed;
 
 use FatalError;
 use Flow\Data\Listener\RecentChangesListener;
+use Flow\RevisionActionPermissions;
 use LogFormatter;
 use LogFormatterFactory;
+use MediaWiki\CommentFormatter\CommentFormatter;
+use MediaWiki\CommentStore\CommentStore;
+use MediaWiki\Language\Language;
 use MediaWiki\MainConfigNames;
 use MediaWiki\MediaWikiServices;
 use MediaWiki\RecentChanges\RecentChange;
+use MediaWiki\Revision\RevisionStore;
 use MediaWiki\Title\Title;
+use MediaWiki\User\ActorStore;
+use MediaWiki\User\UserFactory;
+use MediaWiki\Utils\UrlUtils;
 use Message;
 use RCFeedFormatter;
 use User;
+use Wikimedia\Rdbms\ILoadBalancer;
 
 class DiscordRCFeedFormatter implements RCFeedFormatter {
 
@@ -41,6 +50,42 @@ class DiscordRCFeedFormatter implements RCFeedFormatter {
 	/** @var string */
 	private $style;
 
+	/** @var ActorStore */
+	private $actorStore;
+
+	/** @var CommentFormatter */
+	private $commentFormatter;
+
+	/** @var CommentStore */
+	private $commentStore;
+
+	/** @var Language */
+	private $contentLanguage;
+
+	/** @var ILoadBalancer */
+	private $loadBalancer;
+
+	/** @var LogFormatterFactory|null */
+	private $logFormatterFactory;
+
+	/** @var RevisionStore */
+	private $revisionStore;
+
+	/** @var string */
+	private $server;
+
+	/** @var string */
+	private $sitename;
+
+	/** @var UrlUtils */
+	private $urlUtils;
+
+	/** @var UserFactory */
+	private $userFactory;
+
+	/** @var RevisionActionPermissions|null */
+	private $flowPermissions;
+
 	/**
 	 * @param array|null $feed
 	 * @param User|null $performer
@@ -48,6 +93,24 @@ class DiscordRCFeedFormatter implements RCFeedFormatter {
 	 * @throws FatalError
 	 */
 	public function __construct( $feed = null, $performer = null, $title = null ) {
+		// Core constructs RC feed formatters without arguments, so services can't be injected.
+		$services = MediaWikiServices::getInstance();
+		$mainConfig = $services->getMainConfig();
+		$this->actorStore = $services->getActorStore();
+		$this->commentFormatter = $services->getCommentFormatter();
+		$this->commentStore = $services->getCommentStore();
+		$this->contentLanguage = $services->getContentLanguage();
+		$this->loadBalancer = $services->getDBLoadBalancer();
+		// MW 1.42+
+		$this->logFormatterFactory = class_exists( LogFormatterFactory::class )
+			? $services->getLogFormatterFactory() : null;
+		$this->revisionStore = $services->getRevisionStore();
+		$this->server = $mainConfig->get( MainConfigNames::Server );
+		$this->sitename = $mainConfig->get( MainConfigNames::Sitename );
+		$this->urlUtils = $services->getUrlUtils();
+		$this->userFactory = $services->getUserFactory();
+		$this->flowPermissions = self::isFlowLoaded() ? $services->getService( 'FlowPermissions' ) : null;
+
 		if ( $feed === null || $performer === null || $title === null ) {
 			return;
 		}
@@ -71,8 +134,8 @@ class DiscordRCFeedFormatter implements RCFeedFormatter {
 		$this->feed = $feed;
 		$this->performer = $performer;
 		$this->title = $title;
-		$this->linker = new DiscordLinker( $feed['user_tools'], $feed['page_tools'] );
-		$this->converter = new HtmlToDiscordConverter( $this->linker );
+		$this->linker = new DiscordLinker( $this->revisionStore, $feed['user_tools'], $feed['page_tools'] );
+		$this->converter = new HtmlToDiscordConverter( $this->linker, $this->urlUtils, $this->server );
 		if ( isset( $feed['style'] ) ) {
 			$this->style = $feed['style'];
 		}
@@ -82,23 +145,27 @@ class DiscordRCFeedFormatter implements RCFeedFormatter {
 	 * @inheritDoc
 	 */
 	public function getLine( array $feed, RecentChange $rc, $actionComment ) {
-		$this->initialize( $feed, Util::getPerformerFromRC( $rc ), Util::getTitleFromRC( $rc ) );
+		$performer = $this->userFactory->newFromUserIdentity( $rc->getPerformerIdentity() );
+		$this->initialize( $feed, $performer, Util::getTitleFromRC( $rc ) );
 		$attribs = $rc->getAttributes();
 		$rcSource = $attribs['rc_source'];
 
 		if ( self::isFlowLoaded() && $rcSource == RecentChangesListener::SRC_FLOW ) {
 			$plaintext = $this->style == self::STYLE_STRUCTURE;
-			$this->flowFormatter = new FlowDiscordFormatter( $rc, $this->converter, $plaintext );
+			$this->flowFormatter = new FlowDiscordFormatter(
+				$rc,
+				$this->converter,
+				$this->flowPermissions,
+				Util::getContentLanguageContext( $this->contentLanguage ),
+				$plaintext
+			);
 		}
 
 		$desc = $this->getDescription( $rc );
 
-		$services = MediaWikiServices::getInstance();
-
 		if ( in_array( $rcSource, [ RecentChange::SRC_EDIT, RecentChange::SRC_NEW ] ) ) {
 			$color = Constants::COLOR_MAP_ACTION[$rcSource] ?? Constants::COLOR_DEFAULT;
-			$store = $services->getCommentStore();
-			$comment = $store->getComment( 'rc_comment', $attribs )->text;
+			$comment = $this->commentStore->getComment( 'rc_comment', $attribs )->text;
 		} elseif ( $rcSource == RecentChange::SRC_LOG ) {
 			$color = Constants::COLOR_MAP_LOG[$attribs['rc_log_type']]
 				?? Constants::COLOR_MAP_ACTION[RecentChange::SRC_LOG];
@@ -110,8 +177,7 @@ class DiscordRCFeedFormatter implements RCFeedFormatter {
 			return null;
 		}
 		if ( $comment ) {
-			$formatter = $services->getCommentFormatter();
-			$comment = $formatter->format( $comment, $this->title, false, null );
+			$comment = $this->commentFormatter->format( $comment, $this->title, false, null );
 			$comment = $this->converter->convert( $comment, true );
 		}
 
@@ -213,23 +279,20 @@ class DiscordRCFeedFormatter implements RCFeedFormatter {
 
 		// Prevent an unknown user to be displayed because of bug: https://phabricator.wikimedia.org/T286979
 		if ( !isset( $attribs['rc_actor'] ) ) {
-			$actorStore = MediaWikiServices::getInstance()->getActorStore();
-			$userFactory = MediaWikiServices::getInstance()->getUserFactory();
-			$db = MediaWikiServices::getInstance()->getDBLoadBalancer()->getConnection( DB_REPLICA );
+			$db = $this->loadBalancer->getConnection( DB_REPLICA );
 			if ( isset( $attribs['rc_user'] ) && $attribs['rc_user'] !== 0 ) {
-				$user = $userFactory->newFromId( $attribs['rc_user'] )->getUser();
-				$attribs['rc_actor'] = $actorStore->findActorId( $user, $db );
+				$user = $this->userFactory->newFromId( $attribs['rc_user'] )->getUser();
+				$attribs['rc_actor'] = $this->actorStore->findActorId( $user, $db );
 			} elseif ( isset( $attribs['rc_user_text'] ) ) {
-				$attribs['rc_actor'] = $actorStore->findActorIdByName( $attribs['rc_user_text'], $db );
+				$attribs['rc_actor'] = $this->actorStore->findActorIdByName( $attribs['rc_user_text'], $db );
 			}
 		}
-		if ( class_exists( LogFormatterFactory::class ) ) {
-			// MW 1.42+
-			$formatter = MediaWikiServices::getInstance()->getLogFormatterFactory()->newFromRow( $attribs );
+		if ( $this->logFormatterFactory ) {
+			$formatter = $this->logFormatterFactory->newFromRow( $attribs );
 		} else {
 			$formatter = LogFormatter::newFromRow( $attribs );
 		}
-		$formatter->setContext( Util::getContentLanguageContext() );
+		$formatter->setContext( Util::getContentLanguageContext( $this->contentLanguage ) );
 		if ( $this->style == self::STYLE_STRUCTURE ) {
 			// description for structure style is plaintext and does not contain links.
 			$desc = $formatter->getPlainActionText();
@@ -349,8 +412,7 @@ class DiscordRCFeedFormatter implements RCFeedFormatter {
 		] ) );
 
 		$post = [
-			'username' => MediaWikiServices::getInstance()->getMainConfig()
-				->get( MainConfigNames::Sitename ),
+			'username' => $this->sitename,
 		];
 		switch ( $style ) {
 			case self::STYLE_EMBED:

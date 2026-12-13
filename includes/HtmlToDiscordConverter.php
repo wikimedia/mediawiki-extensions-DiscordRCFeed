@@ -2,8 +2,8 @@
 namespace MediaWiki\Extension\DiscordRCFeed;
 
 use ExtensionRegistry;
-use MediaWiki\MediaWikiServices;
 use MediaWiki\Title\Title;
+use MediaWiki\Utils\UrlUtils;
 use Sanitizer;
 use User;
 
@@ -22,14 +22,16 @@ class HtmlToDiscordConverter {
 	private const REGEX_FOR_GENERAL_LINK = '#<a[^>]+href=[\'"]([^\'"]+)[\'"][^>]*>([^<+]+)</a>#';
 	// phpcs:enable Generic.Files.LineLength.TooLong
 
-	/** @var DiscordLinker */
-	private $linker;
-
 	/**
-	 * @param DiscordLinker|null $linker
+	 * @param DiscordLinker $linker
+	 * @param UrlUtils $urlUtils
+	 * @param string $server Value of $wgServer
 	 */
-	public function __construct( $linker = null ) {
-		$this->linker = $linker ?? new DiscordLinker();
+	public function __construct(
+		private readonly DiscordLinker $linker,
+		private readonly UrlUtils $urlUtils,
+		private readonly string $server,
+	) {
 	}
 
 	/**
@@ -122,10 +124,10 @@ class HtmlToDiscordConverter {
 	 */
 	private function convertLinks( string $text ): string {
 		if ( preg_match_all( self::REGEX_FOR_GENERAL_LINK, $text, $matches ) ) {
-			$urlUtils = MediaWikiServices::getInstance()->getUrlUtils();
 			foreach ( $matches[0] as $i => $fullMatch ) {
 				$url = $matches[1][$i];
-				$url = Util::urlIsLocal( $url ) ? $urlUtils->expand( $url ) : '';
+				$url = Util::urlIsLocal( $this->urlUtils, $this->server, $url )
+					? $this->urlUtils->expand( $url ) : '';
 				$label = $matches[2][$i];
 
 				$link = DiscordLinker::makeLink( $url, $label );

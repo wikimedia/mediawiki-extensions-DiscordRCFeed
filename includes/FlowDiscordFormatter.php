@@ -4,25 +4,16 @@ namespace MediaWiki\Extension\DiscordRCFeed;
 
 use ChangesList;
 use Flow\Container;
+use Flow\RevisionActionPermissions;
 use IContextSource;
-use MediaWiki\MediaWikiServices;
 use RecentChange;
 use Sanitizer;
 use Wikimedia\Message\ScalarParam;
 
 class FlowDiscordFormatter extends \Flow\Formatter\ChangesListFormatter {
 
-	/** @var bool */
-	private $plaintext = false;
-
-	/** @var IContextSource */
-	private $context;
-
 	/** @var array */
 	private $data;
-
-	/** @var HtmlToDiscordConverter */
-	private $converter;
 
 	/** @var string[] */
 	private $i18nProperties;
@@ -37,19 +28,22 @@ class FlowDiscordFormatter extends \Flow\Formatter\ChangesListFormatter {
 	/**
 	 * @param RecentChange $rc
 	 * @param HtmlToDiscordConverter $converter
+	 * @param RevisionActionPermissions $permissions
+	 * @param IContextSource $context A context in the content language
 	 * @param bool $plaintext
 	 */
-	public function __construct( RecentChange $rc, HtmlToDiscordConverter $converter, $plaintext = true ) {
-		$permissions = MediaWikiServices::getInstance()->getService( 'FlowPermissions' );
+	public function __construct(
+		RecentChange $rc,
+		private readonly HtmlToDiscordConverter $converter,
+		RevisionActionPermissions $permissions,
+		private readonly IContextSource $context,
+		private readonly bool $plaintext = true,
+	) {
 		$revisionFormatter = Container::get( 'formatter.revision.factory' )->create();
 		parent::__construct( $permissions, $revisionFormatter );
 
-		$this->plaintext = $plaintext;
-		$this->converter = $converter;
-
 		// Additional $rc specific initializing
 		$query = Container::get( 'query.changeslist' );
-		$this->context = Util::getContentLanguageContext();
 		$changesList = new ChangesList( $this->context );
 		$row = $query->getResult( $changesList, $rc );
 

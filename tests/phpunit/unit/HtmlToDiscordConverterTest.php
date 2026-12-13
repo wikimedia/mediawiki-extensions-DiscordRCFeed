@@ -2,7 +2,10 @@
 
 namespace MediaWiki\Extension\DiscordRCFeed\Tests\Unit;
 
+use MediaWiki\Extension\DiscordRCFeed\DiscordLinker;
 use MediaWiki\Extension\DiscordRCFeed\HtmlToDiscordConverter;
+use MediaWiki\Revision\RevisionStore;
+use MediaWiki\Utils\UrlUtils;
 use MediaWikiUnitTestCase;
 use Wikimedia\TestingAccessWrapper;
 
@@ -18,7 +21,11 @@ class HtmlToDiscordConverterTest extends MediaWikiUnitTestCase {
 
 	protected function setUp(): void {
 		parent::setUp();
-		$converter = new HtmlToDiscordConverter();
+		$converter = new HtmlToDiscordConverter(
+			new DiscordLinker( $this->createNoOpMock( RevisionStore::class ) ),
+			$this->createNoOpMock( UrlUtils::class ),
+			''
+		);
 		$this->wrapper = TestingAccessWrapper::newFromObject( $converter );
 	}
 

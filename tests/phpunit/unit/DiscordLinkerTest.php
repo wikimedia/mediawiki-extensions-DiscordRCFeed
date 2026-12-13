@@ -3,6 +3,7 @@
 namespace MediaWiki\Extension\DiscordRCFeed\Tests\Unit;
 
 use MediaWiki\Extension\DiscordRCFeed\DiscordLinker;
+use MediaWiki\Revision\RevisionStore;
 use MediaWikiUnitTestCase;
 use Wikimedia\TestingAccessWrapper;
 
@@ -18,7 +19,7 @@ class DiscordLinkerTest extends MediaWikiUnitTestCase {
 
 	protected function setUp(): void {
 		parent::setUp();
-		$renderer = new DiscordLinker();
+		$renderer = new DiscordLinker( $this->createNoOpMock( RevisionStore::class ) );
 		$this->wrapper = TestingAccessWrapper::newFromObject( $renderer );
 	}
 

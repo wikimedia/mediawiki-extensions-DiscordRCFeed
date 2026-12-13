@@ -4,16 +4,15 @@ namespace MediaWiki\Extension\DiscordRCFeed;
 
 use DerivativeContext;
 use IContextSource;
+use MediaWiki\Language\Language;
 use MediaWiki\Logger\LoggerFactory;
-use MediaWiki\MainConfigNames;
-use MediaWiki\MediaWikiServices;
 use MediaWiki\Title\Title;
+use MediaWiki\Utils\UrlUtils;
 use Message;
 use MessageSpecifier;
 use Psr\Log\LoggerInterface;
 use RecentChange;
 use RequestContext;
-use User;
 
 final class Util {
 	/** @var LoggerInterface */
@@ -55,13 +54,13 @@ final class Util {
 	}
 
 	/**
+	 * @param UrlUtils $urlUtils
+	 * @param string $server Value of $wgServer
 	 * @param string $url
 	 * @return bool
 	 */
-	public static function urlIsLocal( string $url ): bool {
-		$services = MediaWikiServices::getInstance();
-		$urlUtils = $services->getUrlUtils();
-		$server = $urlUtils->parse( $services->getMainConfig()->get( MainConfigNames::Server ) );
+	public static function urlIsLocal( UrlUtils $urlUtils, string $server, string $url ): bool {
+		$server = $urlUtils->parse( $server );
 		$url = $urlUtils->parse( $url );
 		$bitNames = [
 			'scheme',
@@ -81,11 +80,12 @@ final class Util {
 	 * get a context which has the content language to prevent the message shown in an arbitrary language the editor
 	 * uses.
 	 * https://github.com/femiwiki/DiscordRCFeed/issues/6
+	 * @param Language $contentLanguage
 	 * @return IContextSource
 	 */
-	public static function getContentLanguageContext(): IContextSource {
+	public static function getContentLanguageContext( Language $contentLanguage ): IContextSource {
 		$context = new DerivativeContext( RequestContext::getMain() );
-		$context->setLanguage( MediaWikiServices::getInstance()->getContentLanguage() );
+		$context->setLanguage( $contentLanguage );
 		return $context;
 	}
 
@@ -95,14 +95,5 @@ final class Util {
 	 */
 	public static function getTitleFromRC( RecentChange $rc ) {
 		return Title::castFromPageReference( $rc->getPage() );
-	}
-
-	/**
-	 * @param RecentChange $rc
-	 * @return User
-	 */
-	public static function getPerformerFromRC( RecentChange $rc ) {
-		$userFactory = MediaWikiServices::getInstance()->getUserFactory();
-		return $userFactory->newFromUserIdentity( $rc->getPerformerIdentity() );
 	}
 }
